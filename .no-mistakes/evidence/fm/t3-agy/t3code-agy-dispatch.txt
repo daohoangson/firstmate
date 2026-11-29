@@ -1,0 +1,2 @@
+ok - fm-spawn.sh --backend t3code agy: launches on the antigravity instance and writes the channel and exports as GEMINI.md
+ok - fm-spawn.sh --backend t3code agy: refuses a tracked GEMINI.md and a secondmate before any mutation
