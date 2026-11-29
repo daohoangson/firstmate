@@ -378,6 +378,11 @@ fm_supervision_engine_turn() {
   ledger=$(mktemp "$STATE/.supervision-host-descendants.XXXXXX") || return 127
   (
     cd "$FM_ROOT" || exit 127
+    # A main session in the Claude desktop app exports
+    # CLAUDE_CODE_ENTRYPOINT=claude-desktop, which makes a child claude wait
+    # for credentials only the app can supply: every engine turn then fails
+    # with "401 Invalid bearer token". The engine authenticates on its own.
+    unset CLAUDE_CODE_ENTRYPOINT
     fm_exec_timed "$timeout" "$grace" "$bin" "${args[@]}"
   ) </dev/null >"$result" 2>"$errors" &
   watched=$!

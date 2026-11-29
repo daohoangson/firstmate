@@ -73,6 +73,22 @@ test_attended_routine_wake_is_handled_on_the_engine_and_stays_off_main() {
   pass "host: an attended wake the branch may take is handled on the engine, and its routine outcome never wakes main"
 }
 
+# A main session in the Claude desktop app exports
+# CLAUDE_CODE_ENTRYPOINT=claude-desktop; an engine that inherits it waits for
+# credentials only the app can supply and fails every turn with a 401.
+test_engine_turn_drops_the_desktop_entrypoint() {
+  local home
+  home=$(make_home desktop-entrypoint attended)
+  CLAUDE_CODE_ENTRYPOINT=claude-desktop start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "desktop-entrypoint: no watcher started: $(cat "$home/host.out")"
+  append_status "$home" 'step one'
+  wait_until 250 handled_at_least "$home" 1 \
+    || fail "desktop-entrypoint: the wake was not handled: $(cat "$home/state/.supervision-host.log")"
+  assert_re '^entrypoint=<unset>$' "$home/engine-call.1" "the engine turn must not inherit the desktop entrypoint"
+  stop_home_processes "$home"
+  pass "host: an engine turn started from a desktop-app session does not inherit its entrypoint"
+}
+
 
 # A TERM that lands just after a handled wake, while the host settles its
 # successor handoff under the queue and marker locks, must not leave the host
@@ -919,6 +935,7 @@ test_incomplete_engine_result_hands_the_wake_to_main() {
 fm_test_run \
   test_park_exit_probe_uses_half_second_child_sleeps \
   test_attended_routine_wake_is_handled_on_the_engine_and_stays_off_main \
+  test_engine_turn_drops_the_desktop_entrypoint \
   test_host_stopped_right_after_a_handled_wake_exits_and_frees_the_queue \
   test_engine_in_another_time_zone_handles_its_granted_rows \
   test_attended_captain_outcome_reaches_main_through_branch_outcomes \
