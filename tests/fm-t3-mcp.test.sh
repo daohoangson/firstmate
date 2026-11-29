@@ -653,6 +653,27 @@ test_resolve_selection_uses_t3_catalog() {
   pass "fm-t3-mcp resolve-selection: driver, model, and options come from T3's catalog; an effort override keeps other options"
 }
 
+# agy runs on T3's antigravity driver, whose reasoning option is thought_level.
+test_resolve_selection_agy_uses_antigravity_driver() {
+  local project
+  fresh_case resolve-selection-agy
+  mcp project-ensure --root "$TMP_ROOT/proj"
+  project=$(field "$OUT" projectId)
+  mcp resolve-selection --harness agy --instance antigravity --model gemini-4-neon --effort xhigh --project "$project"
+  expect_code 0 "$RC" "resolve-selection agy: $ERR"
+  assert_equals '{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"xhigh"}]}' \
+    "$(field "$OUT" selection)" "an agy effort rides as thought_level"
+  mcp resolve-selection --harness agy --instance antigravity --model gemini-3.8-flash --effort high --project "$project"
+  expect_code 4 "$RC" "an effort on an agy model whose catalog lists no thinking option is refused"
+  mcp resolve-selection --harness agy --instance codex --model gpt-5.6-sol --effort default --project "$project"
+  expect_code 4 "$RC" "an agy harness mapped to a codex instance is refused"
+  assert_equals driver_mismatch "$(field "$OUT" error.code)" "the refusal names the driver mismatch"
+  mcp resolve-selection --harness grok --instance antigravity --model gemini-4-neon --effort default --project "$project"
+  expect_code 4 "$RC" "a harness T3 has no driver for is refused"
+  assert_equals harness_unsupported "$(field "$OUT" error.code)" "the refusal names the unsupported harness"
+  pass "fm-t3-mcp resolve-selection: agy resolves on the antigravity driver with thought_level effort"
+}
+
 # T3 0.1.3 lists each option's allowed values and only a short model list,
 # counting the rest in omittedModels; T3 0.1.0 gives typed descriptors and
 # every model. Both resolve the same selection, an omitted model is found by
@@ -959,6 +980,7 @@ test_interrupt_confirms_only_the_interrupted_run
 test_send_lost_reply_is_unconfirmed_and_retry_is_one_delivery
 test_thread_for_root_pages_and_forks
 test_resolve_selection_uses_t3_catalog
+test_resolve_selection_agy_uses_antigravity_driver
 test_resolve_selection_reads_compact_or_typed_catalog
 test_launch_reads_back_full_configuration
 test_requests_and_respond

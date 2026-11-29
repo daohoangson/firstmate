@@ -3,6 +3,7 @@
 Antigravity's `agy` TUI, verified end to end with agy 1.2.0+ on Linux through the Herdr backend.
 Verified as a full Firstmate harness (Primary, Secondmate, and Crewmate/Scout).
 `../../../../../docs/verification/agy.md` owns how every fact below was established and what is still unproven.
+On `backend=t3code`, T3 Code runs agy itself, so the launch, trust, busy-state, and exit facts below do not apply; `../../../../../docs/t3code-backend.md` owns that path.
 
 ## Operating facts
 

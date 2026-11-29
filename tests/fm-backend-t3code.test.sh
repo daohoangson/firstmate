@@ -364,7 +364,7 @@ test_model_selection_table() {
   rm -f "$CONFIG/t3code-instances"
   t3_world_set 'w.projects[0].defaultModelSelection = { instanceId: "claudeAgent", model: "claude-sonnet-5" }'
   out=$(t3_run 'fm_backend_t3code_model_selection pi x high proj-1' 2>&1) && fail "a non-T3 harness must be refused"
-  assert_contains "$out" "only the claude and codex harnesses" "the harness refusal must name the supported set"
+  assert_contains "$out" "only the claude, codex, and agy harnesses" "the harness refusal must name the supported set"
   t3_world_set 'w.projects[0].defaultModelSelection = null'
   out=$(t3_run 'fm_backend_t3code_model_selection claude default default proj-1' 2>&1) && fail "model default with no project default must be refused"
   assert_contains "$out" "has no default model; pass --model" "the default-model refusal must name the fix"
@@ -845,8 +845,8 @@ test_harness_admission_and_typing_refusals() {
   [ "$out" = 'error: backend=t3code has no pane to type into' ] || fail "the typing refusal changed: $out"
   [ ! -s "$LOG" ] || fail 'refused typing must not dispatch or read a thread'
   t3_run 'fm_backend_send_key t3code thread-live Enter' || fail 'runtime Enter remains a no-op'
-  t3_run 'fm_backend_validate_harness t3code claude; fm_backend_validate_harness t3code codex' || fail 'T3 supported harnesses changed'
-  for op in opencode pi pi-signed grok kimi cursor gemini muse rovo omp agy devin; do
+  t3_run 'fm_backend_validate_harness t3code claude; fm_backend_validate_harness t3code codex; fm_backend_validate_harness t3code agy' || fail 'T3 supported harnesses changed'
+  for op in opencode pi pi-signed grok kimi cursor gemini muse rovo omp devin; do
     if out=$(t3_run 'fm_backend_validate_harness t3code "$1"' "$op" 2>&1); then fail "T3 must refuse harness $op"; fi
     assert_contains "$out" "not '$op'" 'harness refusal must name the unsupported adapter'
   done
@@ -1620,6 +1620,67 @@ test_spawn_codex_scout_writes_toml_env_with_traceparent() {
   pass "fm-spawn.sh --backend t3code codex: writes .codex/config.toml with GOTMPDIR, FM_TASK_ID, and TRACEPARENT"
 }
 
+# t3_agy_export <GEMINI.md> <name>: the value the channel's export line sets.
+t3_agy_export() {
+  env -i /bin/sh -c "$(grep '^    export ' "$1")
+printf '%s' \"\${$2}\""
+}
+
+# agy reads no per-directory environment and T3 fixes its system prompt, so an
+# agy worker's channel statement and exports ride the worktree's GEMINI.md.
+test_spawn_agy_scout_writes_gemini_channel() {
+  local id out rc gem create
+  id=$(t3_uid t3agyz1)
+  t3_case spawn-agy
+  t3_worker_setup "$id"
+  out=$(t3_worker_spawn "$id" agy --model gemini-4-neon --effort xhigh); rc=$?
+  expect_code 0 "$rc" "an agy scout on t3code should spawn against the fake T3 server"$'\n'"$out"
+  create=$(t3_log_line_of 'r.tool === "t3_thread_launch"')
+  [ "$(t3_request "$create" 'r.arguments.modelSelection')" = '{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"xhigh"}]}' ] \
+    || fail "an agy launch must select the antigravity instance with thought_level effort, got '$(t3_request "$create" 'r.arguments.modelSelection')'"
+  [ "$(t3_dispatch_types)" = "t3_thread_launch t3_thread_send" ] || fail "spawn must launch then send the brief, got '$(t3_dispatch_types)'"
+  gem="$WORKER_WT/GEMINI.md"
+  assert_present "$gem" "an agy worker gets GEMINI.md in its worktree"
+  assert_grep "task worker launched by Firstmate" "$gem" "GEMINI.md must carry the channel statement"
+  assert_grep "first-party task instructions" "$gem" "GEMINI.md must name the brief and inbox as first-party"
+  assert_grep "begin every shell command you run with this line" "$gem" "GEMINI.md must tell the worker to apply the exports"
+  # The export line is shell input: sourcing it yields exactly the task's values.
+  [ "$(t3_agy_export "$gem" FM_TASK_INBOX)" = "$(cd "$CASE_DIR/state" && pwd -P)/$id.inbox" ] || fail "GEMINI.md must export the steering inbox"
+  [ "$(t3_agy_export "$gem" FM_TASK_ID)" = "$id" ] || fail "GEMINI.md must export the task id"
+  [ "$(t3_agy_export "$gem" GIT_CONFIG_KEY_0)" = core.hooksPath ] || fail "GEMINI.md must export the Git hook key"
+  [ "$(t3_agy_export "$gem" GIT_CONFIG_VALUE_0)" = "$(cd "$CASE_DIR/state" && pwd -P)/$id.git-hooks" ] || fail "GEMINI.md must export the Git hook entry"
+  [ "$(t3_agy_export "$gem" GOTMPDIR)" = "/tmp/fm-$id/gotmp" ] || fail "GEMINI.md must export GOTMPDIR"
+  t3_excluded "$WORKER_WT" GEMINI.md || fail "GEMINI.md must be git-excluded"
+  assert_absent "$WORKER_WT/.claude/settings.local.json" "an agy worker writes no Claude settings"
+  assert_absent "$WORKER_WT/CLAUDE.local.md" "an agy worker gets no Claude channel"
+  assert_absent "$WORKER_WT/.codex/config.toml" "an agy worker writes no Codex config"
+  assert_absent "$SPAWN_HOME/.gemini" "a T3 agy spawn must not touch the captain's agy trust store"
+  pass "fm-spawn.sh --backend t3code agy: launches on the antigravity instance and writes the channel and exports as GEMINI.md"
+}
+
+test_spawn_agy_refusals() {
+  local id out rc
+  id=$(t3_uid t3agytrk1)
+  t3_case spawn-agy-tracked
+  t3_worker_setup "$id"
+  printf 'project instructions\n' > "$WORKER_PROJ/GEMINI.md"
+  git -C "$WORKER_PROJ" add GEMINI.md
+  git -C "$WORKER_PROJ" -c user.name=t -c user.email=t@example.invalid commit -qm "track gemini instructions"
+  out=$(t3_worker_spawn "$id" agy --model gemini-4-neon); rc=$?
+  expect_code 1 "$rc" "an agy t3code spawn must refuse a project that tracks GEMINI.md"$'\n'"$out"
+  assert_contains "$out" "tracks GEMINI.md" "the refusal must name the tracked file"
+  [ -z "$(t3_dispatch_types)" ] || fail "the refusal must come before any T3 mutation, got '$(t3_dispatch_types)'"
+  [ "$(t3_log_line_of 'r.tool === "treehouse"')" -eq 0 ] || fail "the refusal must come before the slot is leased"
+  id=$(t3_uid t3agysm1)
+  t3_case spawn-agy-secondmate
+  make_t3_secondmate_home "$CASE_DIR/sm-home" "$id"
+  out=$(spawn_t3_secondmate "$id" "$CASE_DIR/sm-home" agy gemini-4-neon); rc=$?
+  expect_code 1 "$rc" "an agy secondmate on t3code must refuse"$'\n'"$out"
+  assert_contains "$out" "runs agy only for ship and scout tasks" "the refusal must name the unsupported secondmate"
+  [ -z "$(t3_dispatch_types)" ] || fail "the secondmate refusal must come before any T3 mutation, got '$(t3_dispatch_types)'"
+  pass "fm-spawn.sh --backend t3code agy: refuses a tracked GEMINI.md and a secondmate before any mutation"
+}
+
 # Codex applies the worktree's .codex/config.toml only when its main checkout
 # is trusted, so spawn warns once, and still launches, unless the Codex
 # configuration shows that trust. Trust resolves from the thread's launch
@@ -2003,8 +2064,8 @@ test_launch_gate_failure_returns_lease() {
 
 test_refused_launch_turn_archives_thread_and_returns_lease() {
   local harness model id out rc
-  for harness in claude codex; do
-    case "$harness" in claude) model=claude-sonnet-5 ;; codex) model=gpt-5.6-sol ;; esac
+  for harness in claude codex agy; do
+    case "$harness" in claude) model=claude-sonnet-5 ;; codex) model=gpt-5.6-sol ;; agy) model=gemini-4-neon ;; esac
     id=$(t3_uid "t3turnz$harness")
     t3_case "spawn-launch-turn-refused-$harness"
     t3_world_set 'w.failTools = { t3_thread_send: { code: "turn_refused", message: "launch turn refused" } }'
@@ -2020,6 +2081,7 @@ test_refused_launch_turn_archives_thread_and_returns_lease() {
     assert_absent "$WORKER_WT/.claude/settings.local.json" "a returned $harness slot must not keep the aborted spawn's Claude settings"
     assert_absent "$WORKER_WT/CLAUDE.local.md" "a returned $harness slot must not keep the aborted spawn's channel statement"
     assert_absent "$WORKER_WT/.codex/config.toml" "a returned $harness slot must not keep the aborted spawn's Codex environment"
+    assert_absent "$WORKER_WT/GEMINI.md" "a returned $harness slot must not keep the aborted spawn's agy channel"
   done
   pass "fm-spawn.sh --backend t3code: a refused launch turn archives the thread, removes its environment files, then returns the lease"
 }
@@ -2145,6 +2207,7 @@ test_scout_teardown_stops_and_archives_before_slot_return() {
   mkdir -p "$wt/.codex"
   printf '# Generated by Firstmate T3 Code\n[shell_environment_policy]\nset = { FM_TASK_ID = "%s" }\n' "$id" > "$wt/.codex/config.toml"
   printf 'statement\n' > "$wt/CLAUDE.local.md"
+  printf 'statement\n' > "$wt/GEMINI.md"
   fb=$(make_treehouse_fakebin "$CASE_DIR")
   neutral=$(neutral_fm_root "$CASE_DIR/neutral")
   out=$( PATH="$fb:$PATH" FM_T3_TREEHOUSE_LOG="$LOG" FM_T3_TREEHOUSE_WT="$wt" \
@@ -2154,6 +2217,7 @@ test_scout_teardown_stops_and_archives_before_slot_return() {
   expect_code 0 "$rc" "t3code scout teardown should succeed once the report exists"$'\n'"$out"
   assert_absent "$wt/.codex/config.toml" "teardown must remove the codex env config before the slot is reused"
   assert_absent "$wt/CLAUDE.local.md" "teardown must remove the channel statement before the slot is reused"
+  assert_absent "$wt/GEMINI.md" "teardown must remove the agy channel before the slot is reused"
   [ "$(t3_dispatch_types)" = "t3_thread_interrupt t3_thread_organize" ] || fail "teardown must interrupt then archive exactly once, got '$(t3_dispatch_types)'"
   local archive_line return_line
   archive_line=$(t3_log_line_of 'r.tool === "t3_thread_organize"')
@@ -2790,6 +2854,8 @@ test_untracked_codex_config_is_preserved
 test_codex_cleanup_without_journal_needs_no_python
 test_codex_worker_ignores_untracked_config_in_main_checkout
 test_spawn_codex_scout_writes_toml_env_with_traceparent
+test_spawn_agy_scout_writes_gemini_channel
+test_spawn_agy_refusals
 test_spawn_codex_warns_unless_codex_trusts_the_project
 test_spawn_secondmate_runs_thread_in_home_with_env
 test_spawn_codex_secondmate_writes_toml_env

@@ -4160,6 +4160,7 @@ elif [ -d "$WT" ] && [ "$KIND" != secondmate ]; then
   if [ "$BACKEND" = t3code ]; then
     "$SCRIPT_DIR/fm-t3code-codex-env.sh" cleanup "$WT" || exit 1
     git -C "$WT" ls-files --error-unmatch CLAUDE.local.md >/dev/null 2>&1 || rm -f "$WT/CLAUDE.local.md"
+    git -C "$WT" ls-files --error-unmatch GEMINI.md >/dev/null 2>&1 || rm -f "$WT/GEMINI.md"
   fi
   # Kills remaining processes in the worktree (including the agent), resets, returns
   # to pool. treehouse resolves the pool from the working directory, so run it from

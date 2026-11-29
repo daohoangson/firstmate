@@ -2953,6 +2953,40 @@ FM_TASK_ID=[lab10] FM_TASK_INBOX=[<lab>/home/state/lab10.inbox] GIT_CONFIG_VALUE
 Codex's own `config/read` on a leased worktree, through `codex app-server` with an isolated `CODEX_HOME`, gives the same split: the project layer is listed either way, but its values apply only when the worktree, or the main checkout it belongs to, is trusted; a trusted parent directory does not count.
 Write order is not the cause: T3 starts a thread's Codex session with `thread/start` at the thread's first turn (`apps/server/src/orchestration-v2/ProviderTurnStartService.ts:656` calling `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts:6571` at tag v0.1.0), after spawn has written the file.
 
+### Antigravity (agy) on 0.1.13
+
+Verified live on 2026-11-29 against the T3 Code 0.1.13 desktop app's bundled server, run as a loopback lab server with its own `--base-dir`, a clean environment, and `T3CODE_TELEMETRY_ENABLED=false`, with one `antigravity` provider instance whose `binaryPath` named Antigravity CLI 1.5.19, signed in to a Google account, on macOS 15.6 arm64 with node v22.20.0 and treehouse v3.1.8.
+The bundled server maps T3's `full-access` runtime mode to agy's `yolo`, keeps the session in agy's `default` mode because the agy CLI rejects `yolo`, and answers each agy approval from the thread's runtime policy, which allows every operation at full access (`antigravityPermissionMode`, `antigravitySessionMode`, and `acpPermissionDisposition` in the bundled `apps/server/dist`).
+
+```sh
+bin/fm-t3-mcp.mjs login --url http://127.0.0.1:<port> --access full-access --t3 <t3> --base-dir <t3-base-dir>
+bin/fm-spawn.sh agylab1 <lab-project> agy --scout --model gemini-3.8-flash --backend t3code
+bin/fm-send.sh agylab1 'Append one line "Steered: yes" to the end of your report, then append a done status line saying the steer was applied.'
+bin/fm-crew-state.sh agylab1
+bin/fm-peek.sh agylab1
+bin/fm-teardown.sh agylab1
+```
+
+```text
+spawned agylab1 harness=agy kind=scout window=fm-agylab1 worktree=<lab>/pool/.treehouse/labproj-674a2b/1/labproj
+done [at=1795953540]: Counted README.md lines and words, verified Git hooksPath probe, and completed report
+done [at=1795953715]: Steer was applied: appended Steered: yes to report
+State: working · source: pane · harness busy (t3code-native)
+teardown agylab1 complete (window mcp:040f00f3-867c-4545-a432-da4ebeb94375, worktree <lab>/pool/.treehouse/labproj-674a2b/1/labproj)
+{"ok":true,...,"exists":true,"archived":true,"status":"completed","activeRunId":null,"pendingRequestCount":0,...}
+```
+
+Live facts the backend relies on:
+
+- A full-access agy thread created a workspace file, appended to a file outside its workspace, and committed, all with `pendingRequestCount` 0 and no `approval_request` item; the scout above wrote its status lines and report outside its worktree and ran `fm-captain-hold.sh` the same way.
+- agy loads a workspace-root `GEMINI.md` into its instructions: asked not to read any file, a thread answered with the codeword that file held, while the same probe with the codeword in `.agents/rules/<name>.md` answered `UNKNOWN`.
+- The scout began every shell command with the export line from its `GEMINI.md`, and `git config --get core.hooksPath` under it printed the task's hook directory.
+- The catalog lists the `thought_level` option, with `low`, `medium`, `high`, and `xhigh`, only for a model whose session has reported it.
+- The lab instance needed no sign-in of its own, though its private agy profile held no token file, showed no folder-trust dialog, and the spawn wrote nothing to the captain's agy trust store.
+- Teardown found the last run still draining after the worker's final `done:` line, interrupted it, read back the archive, reaped the agy process left in the worktree, and returned the slot.
+
+`tests/fm-backend-t3code.test.sh` and `tests/fm-t3-mcp.test.sh` pin the agy selection, the `GEMINI.md` carrier, its refusals, and its cleanup against the fake server.
+
 ## tern
 
 The compatibility floor documented with this adapter is Tern 0.9.4.

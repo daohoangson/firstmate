@@ -108,6 +108,14 @@ const FAKE_PROVIDERS = [
       id, label: id, options: [select("reasoningEffort", ["low", "medium", "high", "xhigh"]), select("serviceTier", ["default", "priority"])],
     })),
   },
+  {
+    // T3 0.1.13 lists agy's thinking option only on models whose session it has observed.
+    providerInstanceId: "antigravity", driverKind: "antigravity", displayName: "Antigravity", constraints: [],
+    models: [
+      { id: "gemini-4-neon", label: "Gemini 4 Neon", options: [select("thought_level", ["low", "medium", "high", "xhigh"])] },
+      { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+    ],
+  },
 ];
 
 const caseDir = () => readFileSync(args["case-file"], "utf8").trim();
