@@ -2830,6 +2830,40 @@ The first line is the sign-in with only the read and operate scopes; the second 
 | `fm-control.sh exit` | refused before anything was sent |
 | Teardown, including the archive read-back and slot return | 23.5 s; the thread read `archived:true` with no active run, the record was removed, and the slot read `available` |
 
+### Nightly 0.1.8
+
+The backend was verified live on 2026-11-07 against `t3 v0.1.8-nightly.20261107.4301` (native binary from the `t3` launcher), run as a loopback lab server with `T3CODE_TELEMETRY_ENABLED=false` and its own `--base-dir`, with Claude Code 2.1.319, node v26.13.0, and treehouse v3.1.8 on macOS 27.2 arm64.
+It used a scratch Firstmate home with `config/backend` `t3code`, a scratch project with a bare origin, and a private Treehouse pool root.
+T3 0.1.3 (commit `ed44f251d`, PR #25423) merged `t3_thread_configuration` into `t3_thread_configure` and the three `t3_pending_request_*` tools into `t3_pending_request`, which takes `action` `list`, `read`, or `respond`.
+T3 0.1.3 also lists only option `values` and a short model list in `orchestrator_capabilities` (commit `680152e27`, PR #22889); for `claudeAgent` and `codex` the short list holds every current model, and `omittedModels` counts legacy and hidden ones.
+Without a credential, `tools/list` returns HTTP 401 `invalid_mcp_credential`.
+With the signed-in credential, it lists 68 tools, including `t3_thread_configure` and `t3_pending_request`, with none of the four replaced names.
+
+```sh
+bin/fm-t3-mcp.mjs login --url http://127.0.0.1:<port> --access full-access --base-dir <t3-base-dir>
+bin/fm-spawn.sh lab2 projects/t3lab --scout --backend t3code --harness claude --model claude-haiku-5-5 --effort low
+bin/fm-send.sh lab2 "<steer>"
+bin/fm-control.sh lab2 interrupt
+bin/fm-t3-mcp.mjs requests --thread <thread-id>
+bin/fm-t3-answer.sh lab2 <request-id> '<answers-json>'
+bin/fm-teardown.sh lab2
+```
+
+```text
+{"ok":true,...,"access":"full-access","scope":"orchestration:read orchestration:operate settings:write source-control:write",...,"serverVersion":"0.1.8-nightly.20261107.4301"}
+interrupt-delivered lab2 harness=claude backend=t3code verified=agent-alive cancel=confirmed
+{"ok":true,...,"exists":true,"archived":true,"status":"completed","activeRunId":null,...}
+```
+
+| Step | Result |
+| --- | --- |
+| Spawn of a Claude scout, including the catalog-resolved selection, the Treehouse lease, and the `t3_thread_configure` read-back | 6 s |
+| Claude scout from spawn to its `done` line and report | about 2.5 min, including the `sleep 120` its brief asked for |
+| Inbox steer send | started the thread's next turn, and the worker read the message from its inbox |
+| `fm-control.sh interrupt` during a running `sleep 120` tool call | 2 s, `cancel=confirmed`; the child was gone and the thread read `interrupted` |
+| A question from Claude's question tool | listed and read through `t3_pending_request` and answered with `fm-t3-answer.sh`; the run then completed with the chosen answer |
+| Teardown, including the archive read-back and slot return | 9 s; the thread read `archived:true` with no active run, and the slot read `available` |
+
 ### Permission approvals in the activity view
 
 The approval part of the pending-request signature was checked against the stable `t3 v0.1.0` source (tag `v0.1.0`, commit `81493efb`); no permission approval was triggered on the live lab server.
@@ -2867,10 +2901,10 @@ FM_CONFIG_OVERRIDE=<home>/config bin/fm-test-run.sh tests/fm-backend-t3code-live
 ```
 
 ```text
-ok - t3code live transport: T3 0.1.0 environment <id> passes the gate (telemetry=off)
+ok - t3code live transport: T3 0.1.8-nightly.20261107.4301 environment <id> passes the gate (telemetry=off)
 ```
 
-That result is from the 2026-10-17 stable 0.1.0 lab run; refresh it with the command above after signing in.
+That result is from the 2026-11-07 nightly 0.1.8 lab run; refresh it with the command above after signing in.
 
 ### Portable regression coverage
 
@@ -2883,6 +2917,9 @@ tests/fm-daemon.test.sh
 
 The fake models the T3 protocol facts that hide defects when simplified: cursor paging, the read cap of 100, a wait on the exact run or else the latest by ordinal, an interrupt and an archive whose run ends asynchronously, a send committed before a reply that can be lost, and a pending-request count that includes approvals the question tools cannot see.
 `tests/fm-t3-mcp.test.sh` drives the helper against `tests/t3-fake-server.mjs`: the PKCE sign-in, origin defaults, every gate and credential refusal, real-path project matching, catalog-resolved selection, launch binding and configuration read-back with their uncertain and refused outcomes, send idempotency and the unconfirmed verdict for a lost reply, a JSON-RPC server error, T3's catch-all `orchestration_error`, or a tool error without a code (each of which also leaves a launch uncertain), capture and its 500-line bound, exact-run interrupt claims, pending questions and the per-approval signature, the bounded event wait and its re-armed slices, session close, the proven archive, and paged supervisor lookup.
+The helper suite covers merged tools, legacy tools, incomplete tool sets, and compact and typed catalogs.
+Legacy launch coverage includes both configuration tools, with `modelSelection` required by the legacy writer.
+Omitted-model coverage requires a search by id and preserves the project's other default options.
 `tests/fm-backend-t3code.test.sh` drives the adapter, spawn, control, watcher, away daemon, and teardown against the same fake: model selection, the status table, kill ordering, per-directory environment and the Codex trust warning, the Claude pull-request-tool version boundary, worker and secondmate spawn, the secondmate credential link, launch-setting refusals, abort, including a secondmate home's environment removal, slot freshening before launch, isolation-rejected, dirty-slot, and uncertain-launch lease retention, tracked Codex configuration and tracked `CLAUDE.local.md` preservation, the exit and relaunch refusals, lost-reply resends through `fm-send.sh`, the push escalation of pending questions, including under a fractional poll interval, and `bin/fm-t3-answer.sh`, failed-run secondmate resume, the secondmate home shutdown barrier for pooled, standalone, and nested homes and its `lsof` refusal before any archive, the wedge and dead-agent paths, and stale-alert retention and re-arming under unknown busy state.
 `tests/fm-backend-t3code.test.sh` also covers the refusal to replace a T3 secondmate whose thread cannot be proven closed, and `tests/fm-secondmate-liveness.test.sh` pins the unchanged best-effort close on tmux.
 `tests/fm-daemon.test.sh` covers discovery precedence and native busy state.
@@ -2915,6 +2952,40 @@ FM_TASK_ID=[lab10] FM_TASK_INBOX=[<lab>/home/state/lab10.inbox] GIT_CONFIG_VALUE
 
 Codex's own `config/read` on a leased worktree, through `codex app-server` with an isolated `CODEX_HOME`, gives the same split: the project layer is listed either way, but its values apply only when the worktree, or the main checkout it belongs to, is trusted; a trusted parent directory does not count.
 Write order is not the cause: T3 starts a thread's Codex session with `thread/start` at the thread's first turn (`apps/server/src/orchestration-v2/ProviderTurnStartService.ts:656` calling `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts:6571` at tag v0.1.0), after spawn has written the file.
+
+### Antigravity (agy) on 0.1.13
+
+Verified live on 2026-11-29 against the T3 Code 0.1.13 desktop app's bundled server, run as a loopback lab server with its own `--base-dir`, a clean environment, and `T3CODE_TELEMETRY_ENABLED=false`, with one `antigravity` provider instance whose `binaryPath` named Antigravity CLI 1.5.19, signed in to a Google account, on macOS 15.6 arm64 with node v22.20.0 and treehouse v3.1.8.
+The bundled server maps T3's `full-access` runtime mode to agy's `yolo`, keeps the session in agy's `default` mode because the agy CLI rejects `yolo`, and answers each agy approval from the thread's runtime policy, which allows every operation at full access (`antigravityPermissionMode`, `antigravitySessionMode`, and `acpPermissionDisposition` in the bundled `apps/server/dist`).
+
+```sh
+bin/fm-t3-mcp.mjs login --url http://127.0.0.1:<port> --access full-access --t3 <t3> --base-dir <t3-base-dir>
+bin/fm-spawn.sh agylab1 <lab-project> agy --scout --model gemini-3.8-flash --backend t3code
+bin/fm-send.sh agylab1 'Append one line "Steered: yes" to the end of your report, then append a done status line saying the steer was applied.'
+bin/fm-crew-state.sh agylab1
+bin/fm-peek.sh agylab1
+bin/fm-teardown.sh agylab1
+```
+
+```text
+spawned agylab1 harness=agy kind=scout window=fm-agylab1 worktree=<lab>/pool/.treehouse/labproj-674a2b/1/labproj
+done [at=1795953540]: Counted README.md lines and words, verified Git hooksPath probe, and completed report
+done [at=1795953715]: Steer was applied: appended Steered: yes to report
+State: working · source: pane · harness busy (t3code-native)
+teardown agylab1 complete (window mcp:040f00f3-867c-4545-a432-da4ebeb94375, worktree <lab>/pool/.treehouse/labproj-674a2b/1/labproj)
+{"ok":true,...,"exists":true,"archived":true,"status":"completed","activeRunId":null,"pendingRequestCount":0,...}
+```
+
+Live facts the backend relies on:
+
+- A full-access agy thread created a workspace file, appended to a file outside its workspace, and committed, all with `pendingRequestCount` 0 and no `approval_request` item; the scout above wrote its status lines and report outside its worktree and ran `fm-captain-hold.sh` the same way.
+- agy loads a workspace-root `GEMINI.md` into its instructions: asked not to read any file, a thread answered with the codeword that file held, while the same probe with the codeword in `.agents/rules/<name>.md` answered `UNKNOWN`.
+- The scout began every shell command with the export line from its `GEMINI.md`, and `git config --get core.hooksPath` under it printed the task's hook directory.
+- The catalog lists the `thought_level` option, with `low`, `medium`, `high`, and `xhigh`, only for a model whose session has reported it.
+- The lab instance needed no sign-in of its own, though its private agy profile held no token file, showed no folder-trust dialog, and the spawn wrote nothing to the captain's agy trust store.
+- Teardown found the last run still draining after the worker's final `done:` line, interrupted it, read back the archive, reaped the agy process left in the worktree, and returned the slot.
+
+`tests/fm-backend-t3code.test.sh` and `tests/fm-t3-mcp.test.sh` pin the agy selection, the `GEMINI.md` carrier, its refusals, and its cleanup against the fake server.
 
 ## tern
 

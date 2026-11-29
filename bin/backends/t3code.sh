@@ -18,13 +18,15 @@
 # and a secondmate's FM_* launch prefix) travels
 # instead as per-directory harness config that bin/fm-spawn.sh writes into the
 # launch directory before the first turn: `.claude/settings.local.json` `env`
-# for Claude, `.codex/config.toml` `[shell_environment_policy] set` for Codex.
+# for Claude, `.codex/config.toml` `[shell_environment_policy] set` for Codex,
+# and, since agy reads no per-directory environment, an export line in the
+# worktree's `GEMINI.md` instructions for agy.
 #
 # Config (gitignored config/ of the active home):
 #   t3code-token      the mcp-client credential the captain's
 #                     `bin/fm-t3-mcp.mjs login` writes, mode 0600
 #   t3code-instances  optional `harness=instanceId` lines (claude=claudeAgent,
-#                     codex=codex by default)
+#                     codex=codex, agy=antigravity by default)
 
 # T3 has no composer, but the shared submit dispatcher in bin/fm-backend.sh
 # prepares and reads the composer dialog sink around every adapter, so this
@@ -93,7 +95,8 @@ fm_backend_t3code_instance_id() {  # <harness>
   case "$harness" in
     claude) value=claudeAgent ;;
     codex) value=codex ;;
-    *) echo "error: backend=t3code supports only the claude and codex harnesses, not '$harness'" >&2; return 1 ;;
+    agy) value=antigravity ;;
+    *) echo "error: backend=t3code supports only the claude, codex, and agy harnesses, not '$harness'" >&2; return 1 ;;
   esac
   file="$(fm_backend_t3code_config_dir)/t3code-instances"
   if [ -f "$file" ]; then
@@ -577,8 +580,8 @@ fm_backend_t3code_resume_failed() {  # <thread-id>
 
 fm_backend_t3code_validate_harness() {  # <harness>
   case "$1" in
-    claude|codex) return 0 ;;
-    *) echo "error: backend=t3code runs only the claude and codex harnesses, not '$1'" >&2; return 1 ;;
+    claude|codex|agy) return 0 ;;
+    *) echo "error: backend=t3code runs only the claude, codex, and agy harnesses, not '$1'" >&2; return 1 ;;
   esac
 }
 
